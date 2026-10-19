@@ -28,7 +28,7 @@ PY = sys.executable
 
 JST = datetime.timezone(datetime.timedelta(hours=9))
 TARGET_DATE = "2026-10-20"           # 監督付き初回の日。これ以外の日は no-op
-GO_CUTOFF = (8, 15)                  # この時刻(JST)を過ぎたら自動goはしない(9時架電前に終える安全側)
+GO_CUTOFF = (8, 20)                  # この時刻(JST)を過ぎたら自動goはしない(9時架電前に終える安全側。湊さんには8:15目安で依頼し、ディスパッチ遅延ぶんの余裕として8:20)
 ROOM = 384502294
 MINATO = 7496714                     # 湊さん
 NAKANO = 9445445                     # 中野さん
@@ -194,7 +194,7 @@ def cmd_go_if_ok():
         if now > cutoff:
             with open(_mark("APOKIN_SV_GO_DONE"), "w", encoding="utf-8") as f:
                 f.write("approve-too-late")
-            cw.post(ROOM, f"[To:{MINATO}]湊 裕矢さん\n(AI)OKをいただきましたが、9時の架電開始前に③を終えるための締切(8:15)を過ぎたため、安全のため自動実行は見送ります。オムニは空いていますので、本日は従来どおり手動でお願いできますか。")
+            cw.post(ROOM, f"[To:{MINATO}]湊 裕矢さん\n(AI)OKをいただきましたが、9時の架電開始前に③を終えるための締切を過ぎたため、安全のため自動実行は見送ります。オムニは空いていますので、本日は従来どおり手動でお願いできますか。")
             print("TOO_LATE: 承認あるが締切超過。③未実行。")
             return 0
         # === ③ 本番実行 ===
@@ -226,7 +226,7 @@ def cmd_go_if_ok():
     if now > cutoff:
         with open(_mark("APOKIN_SV_GO_DONE"), "w", encoding="utf-8") as f:
             f.write("timeout-no-ok")
-        cw.post(ROOM, f"[To:{MINATO}]湊 裕矢さん\n(AI)8:15までにOK確認が取れなかったため、③の自動実行は見送りました。オムニは空いていますので、本日は従来どおり手動でお願いできますでしょうか。明日以降の運用はまた相談させてください。")
+        cw.post(ROOM, f"[To:{MINATO}]湊 裕矢さん\n(AI)締切(9時架電前)までにOK確認が取れなかったため、③の自動実行は見送りました。オムニは空いていますので、本日は従来どおり手動でお願いできますでしょうか。明日以降の運用はまた相談させてください。")
         print("TIMEOUT: 締切まで承認なし。③未実行。")
         return 0
     print("WAIT: 湊さんのOK待ち(まだ締切前)。")
