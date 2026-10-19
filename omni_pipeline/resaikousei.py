@@ -163,6 +163,11 @@ PROD_FULL = {"ミカ":"ミカホワイト","キラー":"キラーバーナー","
 TYPE_SUFFIX = {"1年OB":"1年OB","F3":"F3","プレミアム":"プレミアムOB","プラチナOB":"プラチナOB","休眠OB":"休眠OB",
                "1年架電前解約者OB":"1年架電前解約者OB","電話重複CV1年OB":"電話重複CV1年OB","電話重複CV":"電話重複CV1年OB"}
 def layout_label(prod, group_type): return PROD_FULL[prod]+TYPE_SUFFIX.get(group_type, group_type)
+# オムニの表記ゆれ対策: (tenant, prod, group_type) 単位の完全一致上書き。
+# WMのキラDROP 1年OBレイアウトだけ「キラーバーナーDROP」表記(電話重複CVは「キラーDROP」のまま)。実機確認 2026-10-19。
+LAYOUT_OVERRIDE = {("wellmedia","キラDROP","1年OB"):"キラーバーナーDROP　1年OB"}
+def layout_label_for(tenant, prod, group_type):
+    return LAYOUT_OVERRIDE.get((tenant, prod, group_type)) or layout_label(prod, group_type)
 def _norm_layout(s):
     import re as _r; return _r.sub(r'[\s　]+','', s or '')
 def _select_layout(fr, lay_label):
@@ -317,7 +322,7 @@ def drive(tenant, only_prod=None, submit=False, auto=False, only_group_type=None
     for t in tasks:
         cands=rg.resolve(t["prod"], t["group_type"], groups)
         if len(cands)!=1: skipped.append((t["prod"],t["group_type"],len(cands))); continue
-        gname=cands[0]; lay=layout_label(t["prod"], t["group_type"])
+        gname=cands[0]; lay=layout_label_for(tenant, t["prod"], t["group_type"])
         k=(gname, lay, t["key"])
         u=units.setdefault(k, {"seen":set(),"keys":[]})
         for v in t["keys"]:
