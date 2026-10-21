@@ -67,20 +67,46 @@ def _collect_screenshots():
     return d, shots
 
 def _extract_summary():
-    """直近の recon/denban ステップログから検証サマリ行を抜く。"""
+    """直近の recon/denban ステップログから検証サマリを作る。
+    ★再構成は5000件ずつ分割実行するためグループ別に抽出件数を合算して表示(湊さんの手動件数と比較しやすく)。"""
+    import collections as _c
     lines = []
-    for step in ("recon_tl", "recon_wm", "denban_tl", "denban_wm"):
+    # --- 再構成(TL/WM): グループ×キー種別で抽出件数を合算 ---
+    rx = re.compile(r"(【[^】]*】[^\[]*)\[(tel|order)\]\s*抽出([0-9,]+)件.*?(検証OK|不一致)")
+    rx0 = re.compile(r"(【[^】]*】[^\[]*)\[(tel|order)\]\s*該当0件")
+    for step in ("recon_tl", "recon_wm"):
         fs = sorted(glob.glob(os.path.join(LOGDIR, f"apokin_{step}_*.log")))
         if not fs:
             continue
         txt = open(fs[-1], encoding="utf-8", errors="replace").read()
-        picked = []
+        agg = _c.OrderedDict()   # (group,key) -> [total, nbatch, ng]
+        zero = []
         for ln in txt.splitlines():
-            s = ln.strip()
-            if ("抽出" in s and "件" in s) or s.startswith("=== 集計") or ("ユニット" in s and "スキップ" in s):
-                picked.append(s)
-            elif re.search(r"(カテゴリ|cat).*件|登録件数|新規\d", s):
-                picked.append(s)
+            m = rx.search(ln)
+            if m:
+                g = m.group(1).strip(); k = m.group(2)
+                n = int(m.group(3).replace(",", "")); ng = (m.group(4) != "検証OK")
+                e = agg.setdefault((g, k), [0, 0, False])
+                e[0] += n; e[1] += 1; e[2] = e[2] or ng
+                continue
+            m0 = rx0.search(ln)
+            if m0:
+                zero.append(f"{m0.group(1).strip()} [{m0.group(2)}]")
+        mtot = re.search(r"=== 集計 ===\s*(\{.*\})", txt)
+        lines.append(f"[{step}] {mtot.group(1) if mtot else ''}")
+        for (g, k), (tot, nb, ng) in agg.items():
+            bt = f" ({nb}バッチ合算)" if nb > 1 else ""
+            lines.append(f"  {g} [{k}] 抽出計{tot}件{bt}{' ★検証不一致' if ng else ''}")
+        if zero:
+            lines.append(f"  (該当0件=スキップ: {len(zero)}グループ)")
+    # --- 電番アポ禁(TL/WM): カテゴリ/件数行 ---
+    for step in ("denban_tl", "denban_wm"):
+        fs = sorted(glob.glob(os.path.join(LOGDIR, f"apokin_{step}_*.log")))
+        if not fs:
+            continue
+        txt = open(fs[-1], encoding="utf-8", errors="replace").read()
+        picked = [s.strip() for s in txt.splitlines()
+                  if re.search(r"(カテゴリ|cat).*件|登録件数|新規\d|=== 集計", s)]
         if picked:
             lines.append(f"[{step}]")
             lines.extend("  " + p for p in picked[:40])
