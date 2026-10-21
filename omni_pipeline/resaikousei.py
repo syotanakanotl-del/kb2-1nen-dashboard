@@ -27,6 +27,11 @@ PROD_ORDER = ia.PROD_ORDER
 # group_type はグループ名の「種別」部分。実グループ名=【(商材表示名)】+種別(driverで実在グループに照合)。
 # ※プレミアムは ペルル美容液/キラDROP のみ「プレミアムOB」、他商材は「プレミアム」表記。
 TL="trustingline"; WM="wellmedia"
+# ★オムニの電話番号検索は1回の投入件数が大きすぎる(目安1万件前後)と取りこぼす。
+#   湊さんはタブごとに分けて検索(各〜数千件)するため問題にならないが、AIは複数ソースを
+#   1グループ=1検索に合算していたため大商材(キラⅡ/キラDROP/ペ美=1万件超)で抽出が崩落していた(2026-10-21判明)。
+#   対策: 各ユニットのキーを RECON_CHUNK 件ずつに分割して検索・再構成する(湊さんのタブ別処理と等価)。
+RECON_CHUNK = int(os.environ.get("RECON_CHUNK", "5000"))
 # 列メジャータブ(B〜I=商材別電話番号): 9:30 / 休眠 / 9:30架電前解約者 / 成約
 COLMAJOR_SOURCES = {
   "9:30":            [(WM, ["1年OB","電話重複CV"]),
@@ -195,7 +200,7 @@ def _open_recon(page, tenant):
         if "Listreconstruction" in (fr.url or ""): return fr
     return page.main_frame
 
-def _reconstruct_unit(fr, page, tenant, group_name, lay_label, keys, key_type, submit, auto):
+def _reconstruct_unit(fr, page, tenant, group_name, lay_label, keys, key_type, submit, auto, tag=""):
     """1グループ×1キー種別の再構成。preflight=検索＋フォーム設定＋状態検証で停止。submit=指定完了(確認停止ゲート後)。"""
     import os as _os, time as _time, re as _re
     # ★入力順(湊確定 2026-10-08 msg2159663599): 電話番号＋4チェックを先にセット→その後グループ選択→全選択→検索。
@@ -284,7 +289,7 @@ def _reconstruct_unit(fr, page, tenant, group_name, lay_label, keys, key_type, s
     cnt=fr.evaluate(r"""()=>{const m=(document.body.innerText||'').match(/抽出件数[:：]?\s*([0-9,]+)\s*件/)||(document.body.innerText||'').match(/([0-9,]+)\s*件/);return m?m[1]:'?';}""")
     print(f"    {group_name} [{key_type}] 抽出{cnt}件 layout='{st['layoutText']}' 指定='{st['shiteiText']}' 検証{'OK' if ok else '★不一致:'+json.dumps(st,ensure_ascii=False)}")
     if not ok: return "verify-fail"
-    shot=_os.path.join(ia.DATA_ROOT, f"recon_{tenant}_{_re.sub(r'[^0-9A-Za-zぁ-んァ-ヶ一-龠]','_',group_name)}_{key_type}.png")
+    shot=_os.path.join(ia.DATA_ROOT, f"recon_{tenant}_{_re.sub(r'[^0-9A-Za-zぁ-んァ-ヶ一-龠]','_',group_name)}_{key_type}{tag}.png")
     try: page.screenshot(path=shot)
     except: pass
     if not submit:
@@ -336,19 +341,26 @@ def drive(tenant, only_prod=None, submit=False, auto=False, only_group_type=None
             results=collections.Counter()
             for (g,l,k),u in sorted(units.items()):
                 if not u["keys"]: continue
-                print(f"\n--- {g} [{k}] {len(u['keys'])}件 ---")
-                r=None
-                for attempt in range(2):   # 複数タブ検出等でページが壊れたら再ログインして1回再試行
-                    try:
-                        fr=_open_recon(page, tenant)   # 毎回フォーム初期化のため開き直す
-                        r=_reconstruct_unit(fr, page, tenant, g, l, u["keys"], k, submit, auto)
-                        break
-                    except Exception as e:
-                        print(f"    ⚠ 例外({attempt+1}): {str(e)[:70]}")
-                        try: eo._get_main_frame(page)   # 再ログイン
-                        except Exception: pass
-                        page.wait_for_timeout(1500); r="exception"
-                results[r]+=1
+                keys_all=u["keys"]
+                # ★RECON_CHUNK件ずつに分割(オムニ検索の件数上限による取りこぼし対策)。
+                chunks=[keys_all[i:i+RECON_CHUNK] for i in range(0,len(keys_all),RECON_CHUNK)]
+                nchunk=len(chunks)
+                print(f"\n--- {g} [{k}] {len(keys_all)}件 ({nchunk}バッチ×最大{RECON_CHUNK}) ---")
+                for ci,chunk in enumerate(chunks,1):
+                    if nchunk>1: print(f"  -- バッチ {ci}/{nchunk} ({len(chunk)}件) --")
+                    tag=f"_b{ci}" if nchunk>1 else ""
+                    r=None
+                    for attempt in range(2):   # 複数タブ検出等でページが壊れたら再ログインして1回再試行
+                        try:
+                            fr=_open_recon(page, tenant)   # 毎回フォーム初期化のため開き直す
+                            r=_reconstruct_unit(fr, page, tenant, g, l, chunk, k, submit, auto, tag=tag)
+                            break
+                        except Exception as e:
+                            print(f"    ⚠ 例外({attempt+1}): {str(e)[:70]}")
+                            try: eo._get_main_frame(page)   # 再ログイン
+                            except Exception: pass
+                            page.wait_for_timeout(1500); r="exception"
+                    results[r]+=1
             print("\n=== 集計 ===", dict(results))
         finally: ctx.close()
 
