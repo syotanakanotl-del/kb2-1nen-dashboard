@@ -179,7 +179,10 @@ def _select_layout(fr, lay_label):
     """cbLayoutCodeを空白無視の正規化一致でvalue解決して選択。WMは全角スペース等の表記ゆれあり。選択されたoption textを返す(無ければNone)。"""
     return fr.evaluate(r"""(target)=>{const norm=s=>(s||'').replace(/[\s　]+/g,'');const t=norm(target);const sel=document.querySelector('#cbLayoutCode');const o=[...sel.options].find(o=>norm(o.text)===t);if(o){sel.value=o.value;sel.dispatchEvent(new Event('change',{bubbles:true}));return o.text.trim();}return null;}""", lay_label)
 APOKIN_RESULT = {"trustingline":"×アポ禁","wellmedia":"アポ禁"}
-CHK_IDS=["checkboxCallResult_0","checkboxCallResult_1","checkboxCallResult_12","checkboxCallResult_13"]
+# ★コール結果検索チェック(未コール/再架電可/時間指定/×失注)。実機ダンプで確定(2026-10-22)。
+#   旧: _0/_1/_12/_13 は誤り(=未コール/不在①/不在②/不在③)→大半の再構成対象を取りこぼしていた(湊852 vs AI49の真因)。
+#   正: 未コール=_0, 再架電可=_29, 時間指定=_2, ×失注=_16。
+CHK_IDS=["checkboxCallResult_0","checkboxCallResult_29","checkboxCallResult_2","checkboxCallResult_16"]
 
 def _set_textarea(fr, selector, text):
     """textareaに値をJS直接セット(大量件数でもfillのようにタイムアウトしない。検索フィルタも効く=検証済 2026-10-08)。"""
@@ -220,7 +223,7 @@ def _reconstruct_unit(fr, page, tenant, group_name, lay_label, keys, key_type, s
     page.wait_for_timeout(2000)
     fr.locator("#listSelectAll").click(timeout=15000); page.wait_for_timeout(1000)
     # 電話番号/チェックが群選択で消えていないか再確認(消えていたら入れ直す)
-    cur=fr.evaluate(r"""(f)=>({tel:(document.querySelector(f)||{value:''}).value.split('\n').filter(x=>x.trim()).length, chk:['checkboxCallResult_0','checkboxCallResult_1','checkboxCallResult_12','checkboxCallResult_13'].filter(id=>{const c=document.getElementById(id);return c&&c.checked;}).length})""", field)
+    cur=fr.evaluate(r"""(a)=>{const f=a[0], ids=a[1];return {tel:(document.querySelector(f)||{value:''}).value.split('\n').filter(x=>x.trim()).length, chk:ids.filter(id=>{const c=document.getElementById(id);return c&&c.checked;}).length};}""", [field, CHK_IDS])
     if cur["tel"]==0 or cur["chk"]<4:
         _set_textarea(fr, field, "\n".join(keys))
         for cid in CHK_IDS:
