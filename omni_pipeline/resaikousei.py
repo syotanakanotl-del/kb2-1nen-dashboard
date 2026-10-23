@@ -34,23 +34,23 @@ TL="trustingline"; WM="wellmedia"
 RECON_CHUNK = int(os.environ.get("RECON_CHUNK", "5000"))
 # 列メジャータブ(B〜I=商材別電話番号): 9:30 / 休眠 / 9:30架電前解約者 / 成約
 COLMAJOR_SOURCES = {
+  # ★電話重複はWM側オムニだけで処理(湊確認 2026-10-23)→TLの「電話重複CV1年OB」は対象外にした。
   "9:30":            [(WM, ["1年OB","電話重複CV"]),
-                      (TL, ["1年OB","プレミアム","F3","プラチナOB","電話重複CV1年OB"])],
+                      (TL, ["1年OB","プレミアム","F3","プラチナOB"])],
   "休眠":            [(WM, ["1年OB","電話重複CV"]),
-                      (TL, ["1年OB","プレミアム","F3","プラチナOB","電話重複CV1年OB","1年架電前解約者OB","休眠OB"])],
+                      (TL, ["1年OB","プレミアム","F3","プラチナOB","1年架電前解約者OB","休眠OB"])],
   "9:30架電前解約者": [(TL, ["1年架電前解約者OB"])],
   "成約":            [(WM, ["1年OB"])],
 }
-# TC成約(リスト名→商材・電話番号): キー=電話番号。ただしTC成約重複のみ注文ナンバー。
+# TC成約(リスト名→商材・電話番号): キー=電話番号。
 TC_TEL_SOURCES = {
   "TC成約プレミアム": [(TL, ["プレミアム"])],
   "TC成約プラチナ":   [(TL, ["プラチナOB"])],
   "TC成約休眠":       [(TL, ["休眠OB"])],
   "TC成約かご落ち":   [(TL, ["かご落ちOB"])],
 }
-TC_ORDER_SOURCES = {
-  "TC成約重複":       [(TL, ["電話重複CV1年OB"])],   # キー=注文ナンバー
-}
+# ★電話重複(注文ナンバー)はWM側だけで処理する(湊確認 2026-10-23)。TC成約重複→TLは対象外=空に。
+TC_ORDER_SOURCES = {}
 # CS: 商材ごとに (1年列, 休眠列, 電話重複列or None)。1年=電話→WM1年OB / 休眠=電話→TL休眠OB / 電話重複=注文ナンバー→WM電話重複CV。
 CS_COLS = {  # 0-indexed (docs §12)
   "ミカ":      (1, 2, None),
@@ -208,7 +208,10 @@ def _reconstruct_unit(fr, page, tenant, group_name, lay_label, keys, key_type, s
     import os as _os, time as _time, re as _re
     # ★入力順(湊確定 2026-10-08 msg2159663599): 電話番号＋4チェックを先にセット→その後グループ選択→全選択→検索。
     #   (グループ選択→全選択を先にすると、その時点で『4万件』判定が走り大グループで弾かれる。電話フィルタを先に入れておく)
-    field = "#txTels" if key_type=="tel" else "#txcustomize_25"
+    # ★注文ナンバー欄は #txcustomize_28(WM実機ダンプで確認 2026-10-23)。
+    #   旧 #txcustomize_25 は存在せず→注文ナンバーが入力されずフィルタ無しで全件取得していた(電話重複order過多の真因)。
+    #   (#txcustomize_27=顧客ナンバー)。電話重複orderはWMのみ(TC側は廃止済)。
+    field = "#txTels" if key_type=="tel" else "#txcustomize_28"
     _set_textarea(fr, field, "\n".join(keys))
     for cid in CHK_IDS:
         try: fr.locator(f"#{cid}").first.check(timeout=4000)
