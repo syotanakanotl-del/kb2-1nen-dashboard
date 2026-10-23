@@ -27,7 +27,7 @@ sys.path.insert(0, ROOT)
 PY = sys.executable
 
 JST = datetime.timezone(datetime.timedelta(hours=9))
-TARGET_DATE = os.environ.get("APOKIN_SV_DATE", "2026-10-23")  # 件数検証の日。これ以外の日は no-op(env上書き可)。チェックボックス修正後の件数照合を10/23に実施
+TARGET_DATE = os.environ.get("APOKIN_SV_DATE", "2026-10-26")  # 件数検証の日。これ以外の日は no-op(env上書き可)。チェックボックス修正後の件数照合を10/23に実施
 GO_CUTOFF = (8, 20)                  # この時刻(JST)を過ぎたら自動goはしない(9時架電前に終える安全側。湊さんには8:15目安で依頼し、ディスパッチ遅延ぶんの余裕として8:20)
 ROOM = 384502294
 MINATO = 7496714                     # 湊さん
