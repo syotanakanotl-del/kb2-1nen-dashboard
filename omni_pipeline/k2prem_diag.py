@@ -79,7 +79,10 @@ def main():
             for label,ks in [("4chk full",full),("4chk 9:30のみ",k930),("4chk 休眠のみ",kdor)]:
                 if not ks: log(f"  [{label}] キー無"); continue
                 fr=R._open_recon(page,TENANT); extract4(fr,page,gname,lay,ks,label)
-            fr=R._open_recon(page,TENANT); extract_allchk(fr,page,gname,full,"allchk full")
+            # 希釈検証(枯渇後でも有効): 全チェックで full vs 9:30のみ vs 休眠のみ。full<9:30のみ なら大量入力で切り捨て。
+            for label,ks in [("allchk full",full),("allchk 9:30のみ",k930),("allchk 休眠のみ",kdor)]:
+                if not ks: continue
+                fr=R._open_recon(page,TENANT); extract_allchk(fr,page,gname,ks,label)
         finally: ctx.close()
     log(f"(ログ: {LOG})")
     # 結果を中野さんのマイチャットへ投稿(ノイズ回避・OB roomには出さない)
