@@ -179,10 +179,24 @@ def _select_layout(fr, lay_label):
     """cbLayoutCodeを空白無視の正規化一致でvalue解決して選択。WMは全角スペース等の表記ゆれあり。選択されたoption textを返す(無ければNone)。"""
     return fr.evaluate(r"""(target)=>{const norm=s=>(s||'').replace(/[\s　]+/g,'');const t=norm(target);const sel=document.querySelector('#cbLayoutCode');const o=[...sel.options].find(o=>norm(o.text)===t);if(o){sel.value=o.value;sel.dispatchEvent(new Event('change',{bubbles:true}));return o.text.trim();}return null;}""", lay_label)
 APOKIN_RESULT = {"trustingline":"×アポ禁","wellmedia":"アポ禁"}
-# ★コール結果検索チェック(未コール/再架電可/時間指定/×失注)。実機ダンプで確定(2026-10-22)。
-#   旧: _0/_1/_12/_13 は誤り(=未コール/不在①/不在②/不在③)→大半の再構成対象を取りこぼしていた(湊852 vs AI49の真因)。
-#   正: 未コール=_0, 再架電可=_29, 時間指定=_2, ×失注=_16。
-CHK_IDS=["checkboxCallResult_0","checkboxCallResult_29","checkboxCallResult_2","checkboxCallResult_16"]
+# ★コール結果検索チェック(未コール/再架電可/時間指定/×失注)はテナント固有ID。実機ダンプで確定。
+#   コール結果マスターのIDはテナントごとに別採番のため、同じ _N が別ラベルを指す。
+#   WM(wellmedia)  : _0/_29/_2/_16  (2026-10-22ダンプ。WMでは _1/_12/_13=不在①②③)。1年OB/電話重複で湊と一致。
+#   TL(trustingline): _0/_1/_12/_13  (2026-10-29ダンプ。TLでは _29/_2/_16=◎プラチナ/◎即配1年/×現アナ)。
+#   ★WMのIDをTL全グループにも流用していたのがプレミアム/プラチナ(TL専用)終日0件＝全TLグループ取りこぼしの真因(2026-10-29判明)。
+CHK_IDS_BY_TENANT = {
+    "wellmedia":    ["checkboxCallResult_0","checkboxCallResult_29","checkboxCallResult_2","checkboxCallResult_16"],
+    "trustingline": ["checkboxCallResult_0","checkboxCallResult_1","checkboxCallResult_12","checkboxCallResult_13"],
+}
+# 選択したチェックのラベルがこの期待に合致するか実行時検証(誤ID再発防止)。
+CHK_EXPECT_LABELS = ["未コール","再架電可","時間指定","×失注"]
+def chk_ids_for(tenant):
+    ids = CHK_IDS_BY_TENANT.get(tenant)
+    if not ids:
+        raise ValueError(f"CHK_IDS未定義のテナント: {tenant}")
+    return ids
+# 後方互換(旧参照用・既定=WM)。実処理は chk_ids_for(tenant) を使う。
+CHK_IDS = CHK_IDS_BY_TENANT["wellmedia"]
 
 def _set_textarea(fr, selector, text):
     """textareaに値をJS直接セット(大量件数でもfillのようにタイムアウトしない。検索フィルタも効く=検証済 2026-10-08)。"""
@@ -212,11 +226,21 @@ def _reconstruct_unit(fr, page, tenant, group_name, lay_label, keys, key_type, s
     #   旧 #txcustomize_25 は存在せず→注文ナンバーが入力されずフィルタ無しで全件取得していた(電話重複order過多の真因)。
     #   (#txcustomize_27=顧客ナンバー)。電話重複orderはWMのみ(TC側は廃止済)。
     field = "#txTels" if key_type=="tel" else "#txcustomize_28"
+    chk_ids = chk_ids_for(tenant)   # ★テナント固有のコール結果ID
     _set_textarea(fr, field, "\n".join(keys))
-    for cid in CHK_IDS:
+    for cid in chk_ids:
         try: fr.locator(f"#{cid}").first.check(timeout=4000)
         except: pass
     page.wait_for_timeout(400)
+    # ★安全確認: 選択したチェックのラベルが期待(未コール/再架電可/時間指定/×失注)に合致するか。
+    #   テナント別ID誤用の再発防止。不一致なら誤った状態をアポ禁化しないよう中断。
+    labs = fr.evaluate(r"""(ids)=>ids.map(id=>{const c=document.getElementById(id);if(!c)return null;
+        const l=document.querySelector('label[for="'+id+'"]');
+        if(l)return (l.textContent||'').trim();
+        const pl=c.closest('label');return pl?(pl.textContent||'').trim():'';})""", chk_ids)
+    bad=[(i,l) for i,l in zip(chk_ids,labs) if not any(exp in (l or "") for exp in CHK_EXPECT_LABELS)]
+    if bad:
+        print(f"    ✗ チェックラベル不一致 {tenant}: {bad} → 中断(誤ID防止)"); return "chk-label-mismatch"
     # グループ選択→全選択
     fr.fill("#group_search", group_name); page.wait_for_timeout(900)
     try:
@@ -226,10 +250,10 @@ def _reconstruct_unit(fr, page, tenant, group_name, lay_label, keys, key_type, s
     page.wait_for_timeout(2000)
     fr.locator("#listSelectAll").click(timeout=15000); page.wait_for_timeout(1000)
     # 電話番号/チェックが群選択で消えていないか再確認(消えていたら入れ直す)
-    cur=fr.evaluate(r"""(a)=>{const f=a[0], ids=a[1];return {tel:(document.querySelector(f)||{value:''}).value.split('\n').filter(x=>x.trim()).length, chk:ids.filter(id=>{const c=document.getElementById(id);return c&&c.checked;}).length};}""", [field, CHK_IDS])
+    cur=fr.evaluate(r"""(a)=>{const f=a[0], ids=a[1];return {tel:(document.querySelector(f)||{value:''}).value.split('\n').filter(x=>x.trim()).length, chk:ids.filter(id=>{const c=document.getElementById(id);return c&&c.checked;}).length};}""", [field, chk_ids])
     if cur["tel"]==0 or cur["chk"]<4:
         _set_textarea(fr, field, "\n".join(keys))
-        for cid in CHK_IDS:
+        for cid in chk_ids:
             try: fr.locator(f"#{cid}").first.check(timeout=4000)
             except: pass
         page.wait_for_timeout(300)
@@ -252,7 +276,7 @@ def _reconstruct_unit(fr, page, tenant, group_name, lay_label, keys, key_type, s
         except Exception: pass
         fr2=_open_recon(page, tenant)
         _set_textarea(fr2, field, "\n".join(keys))
-        for cid in CHK_IDS:
+        for cid in chk_ids:
             try: fr2.locator(f"#{cid}").first.check(timeout=4000)
             except: pass
         fr2.fill("#group_search", group_name); page.wait_for_timeout(900)
