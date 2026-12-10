@@ -3,14 +3,14 @@
 
 出典/確定: docs/apokin_data_prep.md(湊回答2026-10-16 msg2162754330418360320)。
 A-2 コース変更希望OB: D=商材 & V∈成約2種 → AB(マスタID)/B=AE(既存成約商品)空ならAU(クロス商品コース)。
-A-3 エスカレフォーム(商材別SID・ヘッダrow2): AN='成約' & Q=商材 → N(マスタID)/B='IBロイヤル'。
+A-3 成約データ(商材別SID): 〜12/13=エスカレフォーム(AN='成約'&Q=商材→N) / 12/14〜=成約タブ(D=商材→F)。B='IBロイヤル'。湊さん2026-12-10。
 重複除外: 既にCSタブA列(注文ID)にあるマスタIDは追加しない(色=重複)。
 電話(C列): マスタID一括でリピスト検索して取得(未実装部分)。末尾追記。
 
 使い方:
   python build_apokin_cs.py --collect       # A-2/A-3収集+重複除外(読取のみ・件数表示)
 """
-import sys, os, argparse, collections
+import sys, os, argparse, collections, datetime
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.stdout.reconfigure(encoding="utf-8")
 import inject_apokin as ia
@@ -30,6 +30,12 @@ ESC_SID = {
     "メンディー": "1LInjrIWhDYKoXPffApqa4wEaneN7hQe53nVKu6w8vVw",
 }
 ESC_TAB = "エスカレフォーム"
+# ★2026-12-14〜 A-3の取得元が「エスカレフォーム」タブ→「成約」タブへ変更(湊さん 2026-12-10 msg2182786707609755648)。
+#   旧(〜12/13): エスカレフォーム(ヘッダrow2・データrow3+) AN(39)='成約' & Q(16)=商材 → N(13)=マスタID。
+#   新(12/14〜): 成約(ヘッダrow1・データrow2+) D(3)=商材 → F(5)=マスタID。成約タブは全行が成約=ロイヤル可否フィルタ不要。
+#   ★12/11は従来通り(湊さん明示)。日付ゲートで切替(12/12-13の土日も自動的に旧のまま)。
+SEIYAKU_TAB = "成約"
+SEIYAKU_SWITCH_DATE = datetime.date(2026, 12, 14)
 # 商材 → 貼付先CSタブ名(label表記ゆれに注意: キラーⅡ/キラーDROP/メンディ)
 CS_TAB = {
     "ミカ": "【CS情報シート成約】ミカ", "キラー": "【CS情報シート成約】キラー",
@@ -73,20 +79,31 @@ def collect_a2(sh):
         out[prod].append((mid, ae or au))
     return out
 
-def collect_a3(sh):
-    """エスカレフォーム(商材別) → {商材: [(マスタID, 'IBロイヤル')]}。ヘッダrow2・データrow3+。"""
+def collect_a3(sh, today=None):
+    """成約データ(商材別SID) → {商材: [(マスタID, 'IBロイヤル')]}。
+       〜2026/12/13: エスカレフォーム(ヘッダrow2・データrow3+) AN(39)='成約' & Q(16)=商材 → N(13)=マスタID。
+       2026/12/14〜: 成約タブ(ヘッダrow1・データrow2+) D(3)=商材 → F(5)=マスタID(成約タブは全行成約=可否フィルタ不要)。
+       切替は run 日付で判定(SEIYAKU_SWITCH_DATE)。湊さん 2026-12-10。"""
+    today = today or datetime.date.today()
+    use_new = today >= SEIYAKU_SWITCH_DATE
     out = collections.defaultdict(list)
     for prod, sid in ESC_SID.items():
+        rng = f"'{SEIYAKU_TAB}'!A2:F" if use_new else f"'{ESC_TAB}'!A3:AN"
         try:
-            vals = sh.values().get(spreadsheetId=sid, range=f"'{ESC_TAB}'!A3:AN").execute().get("values", [])
+            vals = sh.values().get(spreadsheetId=sid, range=rng).execute().get("values", [])
         except Exception as e:
-            print(f"    ⚠ エスカレ {prod} ({sid}) アクセス不可: {str(e)[:60]}")
+            print(f"    ⚠ {'成約' if use_new else 'エスカレ'} {prod} ({sid}) アクセス不可: {str(e)[:60]}")
             continue
         for r in vals:
             def g(i): return (r[i].strip() if len(r) > i and r[i] else "")
-            n, q, an = g(13), g(16), g(39)
-            if an != "成約" or not _valid_mid(n):
-                continue
+            if use_new:
+                q, n = g(3), g(5)            # D=商品名 / F=マスタID(成約タブ=全行成約)
+                if not _valid_mid(n):
+                    continue
+            else:
+                n, q, an = g(13), g(16), g(39)   # N=マスタID / Q=商品名 / AN=ロイヤル可否
+                if an != "成約" or not _valid_mid(n):
+                    continue
             if _prod_from_name(q) != prod:
                 continue
             out[prod].append((n, "IBロイヤル"))
